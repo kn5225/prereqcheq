@@ -42,12 +42,19 @@ function isValidPrereqs(input) {
   return parsed.length <= 10 && parsed.every(group => group.length <= 5)
 }
 
+async function removeSubmission(id) {
+  const { data, error } = await supabase
+    .from(SUBMISSIONS_TABLE)
+    .delete()
+    .eq("id", id)
+    .select()
+  return !error && data.length > 0
+}
+
 showAdminPanel()
 
 function showAdminPanel() {
   const ButtonArea = document.getElementById("ButtonArea")
-  const existing = document.getElementById("AdmLogoutBtn")
-  if (existing) existing.remove()
   const logoutBtn = makeElement("button", { type: "button", id: "AdmLogoutBtn", innerText: "Log out to demo main site" })
   const returnBtn = makeElement("button", { type: "button", id: "AdmReturnBtn", innerText: "Return to main site" })
 
@@ -121,10 +128,11 @@ async function AdmAddAccept() {
   const result = document.getElementById("AddResult")
 
   if (!course) { result.textContent = "❌ Course name cannot be empty"; return }
-  if (!isValidPrereqs(prereqraw)) { result.textContent = "❌ Prerequisites too complex or too long"; return }
+  if (!prereqraw) { result.textContent = "❌ Enter prerequisites or NONE"; return }
+  if (prereqraw !== "NONE" && !isValidPrereqs(prereqraw)) { result.textContent = "❌ Prerequisites too complex or too long"; return }
 
   let prerequisites = []
-  if (prereqraw && prereqraw !== "NONE") {
+  if (prereqraw !== "NONE") {
     try { prerequisites = formatPrereqString(prereqraw) }
     catch { result.textContent = "❌ Invalid format for prerequisites"; return }
   }
@@ -133,7 +141,11 @@ async function AdmAddAccept() {
     .from(COURSES_TABLE)
     .insert({ COURSE: course, PREREQS: prerequisites })
 
-  result.textContent = error ? "❌ Error adding course" : "✅ Course added!"
+  if (error) {
+    result.textContent = error.code === "23505" ? "❌ Course already exists" : "❌ Error adding course"
+    return
+  }
+  result.textContent = "✅ Course added!"
 }
 
 function AdmModeUpdate() {
@@ -152,10 +164,13 @@ function AdmModeUpdate() {
 }
 
 async function AdmUpdateSearch() {
-  const course = sanitize(document.getElementById("UpdateCourse").value)
+  const course = formatCourse(document.getElementById("UpdateCourse").value)
   const result = document.getElementById("UpdateResult")
+  const oldForm = document.getElementById("UpdateForm")
+  if (oldForm) oldForm.remove()
 
   if (!course) { result.textContent = "❌ Course name cannot be empty"; return }
+
   const { data, error } = await supabase
     .from(COURSES_TABLE)
     .select("*")
@@ -167,29 +182,39 @@ async function AdmUpdateSearch() {
   result.textContent = ""
 
   const current = data[0]
+  const form = makeElement("div", { id: "UpdateForm" })
   const currentPrereqs = makeElement("p", { textContent: `Current prerequisites: ${JSON.stringify(current.PREREQS)}` })
   const input2 = makeElement("input", { type: "text", id: "UpdatePrereqs", placeholder: 'Enter new prerequisites or "NONE"' })
+  const prereqHint = makeElement("p", { id: "UpdatePrereqHint" })
   const preview = makeElement("p", { id: "UpdatePreview" })
   const updateBtn = makeElement("button", { type: "button", id: "UpdateSubmit", innerText: "Update" })
   const updateResult = makeElement("p", { id: "UpdateConfirm" })
 
   input2.addEventListener("input", (e) => {
     const val = e.target.value.trim().toUpperCase()
-    if (val === "NONE") { preview.textContent = "No prerequisites"; return }
+    if (val === "NONE") {
+      preview.textContent = "No prerequisites"
+      prereqHint.textContent = ""
+      return
+    }
     try {
       preview.textContent = "Preview: " + JSON.stringify(formatPrereqString(e.target.value))
+      prereqHint.textContent = ""
       preview.style.color = "gray"
     } catch {
-      preview.textContent = "Invalid format"
+      preview.textContent = ""
+      prereqHint.textContent = "Invalid format"
+      prereqHint.style.color = "red"
     }
   })
 
-  const MainArea = getMainArea()
-  MainArea.appendChild(currentPrereqs)
-  MainArea.appendChild(input2)
-  MainArea.appendChild(preview); appendBr(MainArea)
-  MainArea.appendChild(updateBtn); appendBr(MainArea)
-  MainArea.appendChild(updateResult)
+  form.appendChild(currentPrereqs)
+  form.appendChild(input2)
+  form.appendChild(prereqHint)
+  form.appendChild(preview); appendBr(form)
+  form.appendChild(updateBtn); appendBr(form)
+  form.appendChild(updateResult)
+  getMainArea().appendChild(form)
 
   updateBtn.addEventListener("click", () => AdmUpdateAccept(course))
 }
@@ -198,20 +223,22 @@ async function AdmUpdateAccept(course) {
   const prereqraw = sanitize(document.getElementById("UpdatePrereqs").value)
   const updateResult = document.getElementById("UpdateConfirm")
 
-  if (!isValidPrereqs(prereqraw) && prereqraw !== "NONE") { updateResult.textContent = "❌ Prerequisites too complex or too long"; return }
+  if (!prereqraw) { updateResult.textContent = "❌ Enter prerequisites or NONE"; return }
+  if (prereqraw !== "NONE" && !isValidPrereqs(prereqraw)) { updateResult.textContent = "❌ Prerequisites too complex or too long"; return }
 
   let prerequisites = []
-  if (prereqraw && prereqraw !== "NONE") {
+  if (prereqraw !== "NONE") {
     try { prerequisites = formatPrereqString(prereqraw) }
     catch { updateResult.textContent = "❌ Invalid format for prerequisites"; return }
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from(COURSES_TABLE)
     .update({ PREREQS: prerequisites })
     .eq("COURSE", course)
+    .select()
 
-  updateResult.textContent = error ? "❌ Error updating course" : "✅ Course updated!"
+  updateResult.textContent = (error || !data.length) ? "❌ Error updating course" : "✅ Course updated!"
 }
 
 async function AdmReview() {
@@ -221,7 +248,7 @@ async function AdmReview() {
   const { data, error } = await supabase
     .from(SUBMISSIONS_TABLE)
     .select("*")
-    .eq("verified", false)
+    .not("verified", "is", true)
 
   if (error) { console.error(error); return }
 
@@ -243,19 +270,19 @@ async function AdmReview() {
 
     approveBtn.addEventListener("click", async () => {
       if (submission.is_correction) {
-        const { error: updateError } = await supabase
+        const { data: updated, error: updateError } = await supabase
           .from(COURSES_TABLE)
           .update({ PREREQS: submission.PREREQS })
           .eq("COURSE", submission.COURSE)
-        if (updateError) { div.appendChild(makeElement("p", { textContent: "❌ Error applying correction" })); return }
+          .select()
+        if (updateError || !updated.length) { div.appendChild(makeElement("p", { textContent: "❌ Error applying correction" })); return }
       } else {
         const { data: existing } = await supabase
           .from(COURSES_TABLE)
           .select("COURSE")
           .eq("COURSE", submission.COURSE)
         if (existing && existing.length > 0) {
-          await supabase.from(SUBMISSIONS_TABLE).delete().eq("id", submission.id)
-          div.remove()
+          if (await removeSubmission(submission.id)) div.remove()
           return
         }
         const { error: insertError } = await supabase
@@ -264,16 +291,12 @@ async function AdmReview() {
         if (insertError) { div.appendChild(makeElement("p", { textContent: "❌ Error approving" })); return }
       }
 
-      await supabase.from(SUBMISSIONS_TABLE).delete().eq("id", submission.id)
+      if (!(await removeSubmission(submission.id))) { div.appendChild(makeElement("p", { textContent: "❌ Error removing submission" })); return }
       div.remove()
     })
 
     rejectBtn.addEventListener("click", async () => {
-      const { error } = await supabase
-        .from(SUBMISSIONS_TABLE)
-        .delete()
-        .eq("id", submission.id)
-      if (error) { div.appendChild(makeElement("p", { textContent: "❌ Error rejecting" })); return }
+      if (!(await removeSubmission(submission.id))) { div.appendChild(makeElement("p", { textContent: "❌ Error rejecting" })); return }
       div.remove()
     })
 

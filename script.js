@@ -75,8 +75,7 @@ function attachListeners() {
   document.getElementById("VerifMode").addEventListener("click", VerMode)
   document.getElementById("RecommMode").addEventListener("click", RecMode)
   document.getElementById("ContribMode").addEventListener("click", ContribMode)
-  document.getElementById("AdminMode").addEventListener("click", () => {
-  document.getElementById("adminPopup").classList.add("active")})
+  document.getElementById("AdminMode").addEventListener("click", AdminPopup)
   document.getElementById("DemoMode").addEventListener("click", () => {
   window.location.href = "./demo/"})
 }
@@ -118,25 +117,30 @@ function isRateLimited(action, limitMs = 60000, maxAttempts = 3) {
 }
 loadSubstitutions()
 attachListeners()
-console.log("logging visit")
-supabase.from("analytics").insert({ page: "main" }).then(({ error }) => {
-  console.log("Analytics error:", error)
-})
+supabase.from("analytics").insert({ page: "main" })
 
-document.getElementById("popupClose").addEventListener("click", () => {
-  document.getElementById("adminPopup").classList.remove("active")
-  document.getElementById("popupError").textContent = ""
-  document.getElementById("popupEmail").value = ""
-  document.getElementById("popupPassword").value = ""
-})
+function AdminPopup() {
+  if (document.getElementById("adminPopup")) return
+  const overlay = makeElement("div", { id: "adminPopup", className: "active" })
+  const box = makeElement("div")
+  const title = makeElement("h3", { textContent: "Admin Login" })
+  const email = makeElement("input", { type: "email", id: "popupEmail", placeholder: "Email", autocomplete: "off" })
+  const password = makeElement("input", { type: "password", id: "popupPassword", placeholder: "Password", autocomplete: "off" })
+  const submit = makeElement("button", { id: "popupSubmit", textContent: "Login" })
+  const close = makeElement("button", { id: "popupClose", textContent: "Cancel" })
+  const error = makeElement("p", { id: "popupError" })
+  box.append(title, email, password, submit, close, error)
+  overlay.appendChild(box)
+  document.body.appendChild(overlay)
 
-document.getElementById("popupSubmit").addEventListener("click", async () => {
-  const email = document.getElementById("popupEmail").value
-  const password = document.getElementById("popupPassword").value
-  const { error } = await supabase.auth.signInWithPassword({ email, password })
-  if (!error) { window.location.href = "./admin/"; return }
-  document.getElementById("popupError").textContent = "❌ Invalid credentials"
-})
+  close.addEventListener("click", () => overlay.remove())
+
+  submit.addEventListener("click", async () => {
+    const { error: authError } = await supabase.auth.signInWithPassword({ email: email.value, password: password.value })
+    if (!authError) { window.location.href = "./admin/"; return }
+    error.textContent = "❌ Invalid credentials"
+  })
+}
 
 document.addEventListener("click", (e) => {
   const dropdown = document.getElementById("VerDropdown")
@@ -146,6 +150,7 @@ document.addEventListener("click", (e) => {
 
   if (!dropdown.contains(e.target) && e.target !== input) {
     dropdown.innerHTML = ""
+    dropdown.style.border = "0px"
   }
 })
 
@@ -188,6 +193,7 @@ function VerMode() {
     e.preventDefault()
     const dropdown = document.getElementById("VerDropdown")
     dropdown.innerHTML = ""
+    dropdown.style.border = "0px"
     VerModeAccept()
   })
 }
@@ -199,7 +205,7 @@ async function VerCourseSearch(e) {
   dropdown.innerHTML = ""
 
   if (!query) {dropdown.style.border = "0px"; return}
-  dropdown.style.border = "1px"
+  dropdown.style.border = "1px solid #d1d5db"
 
   const { data, error } = await supabase
     .from(COURSES_TABLE)
@@ -241,7 +247,8 @@ dropdown.appendChild(noMatch)
 
     option.addEventListener("click", () => {
       document.getElementById("VerInput").value = row
-      dropdown.innerHTML = ""  
+      dropdown.innerHTML = ""
+      dropdown.style.border = "0px"
       VerModeAccept(row)
     })
 
@@ -250,7 +257,7 @@ dropdown.appendChild(noMatch)
     })
 
     option.addEventListener("mouseout", () => {
-    option.style.background = "#f9fafb"
+    option.style.background = "#f3f4f6"
     })
 
     dropdown.appendChild(option)
@@ -262,7 +269,7 @@ dropdown.appendChild(noMatch)
 
 async function VerModeAccept(courseOverride = null, isBack = false) {
   let OldcheckBoxDiv = document.getElementById("checkBoxDiv");
-  if (OldcheckBoxDiv.style.visibility = "hidden") {OldcheckBoxDiv.style.visibility = "visible"}
+  OldcheckBoxDiv.style.visibility = "visible"
   const inputEl = document.getElementById("VerInput")
   const currentValue = sanitize(inputEl.value)
   const VerClass = courseOverride || currentValue
@@ -538,10 +545,6 @@ async function ContribModeAccept() {
   const course = formatCourse(document.getElementById("ContribCourse").value)
   const prereqraw = sanitize(document.getElementById("ContribPrereqs").value)
   const result = document.getElementById("ContribResult")
-  if (isRateLimited("submission")) {
-  result.textContent = "❌ Too many submissions. Please wait a minute."
-  return
-  }
 
   if (!course) {
     result.textContent = "Course name cannot be empty"
@@ -560,6 +563,10 @@ async function ContribModeAccept() {
       result.textContent = "Invalid format for prerequisites"
       return
     }
+  }
+  if (isRateLimited("submission")) {
+    result.textContent = "❌ Too many submissions. Please wait a minute."
+    return
   }
   const { data: existing } = await supabase
     .from(COURSES_TABLE)
@@ -585,4 +592,3 @@ async function ContribModeAccept() {
   }
   result.textContent = "Submitted for review! Thank you."
 }
-

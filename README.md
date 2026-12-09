@@ -34,8 +34,8 @@ Demo data resets hourly. Feel free to add, update, or delete anything.
 
 ## Technical highlights
 
-- **No backend** — built entirely with vanilla JS and Supabase's client library. All business logic runs in the browser.
-- **Row Level Security** — Supabase RLS policies enforce that anonymous users can only read, authenticated admins can write, and demo users are isolated to demo tables. The Supabase publishable key is intentionally public — security is enforced at the database level, not by hiding credentials.
+- **No custom backend** — built with vanilla JS and Supabase's client library. Supabase provides the database and auth; all business logic runs in the browser.
+- **Row Level Security** — Supabase RLS policies enforce that anonymous users can read course data and submit suggestions, only the authenticated admin can write to the real tables, and the demo runs on separate tables. The Supabase publishable key is intentionally public — security is enforced at the database level, not by hiding credentials.
 - **JSONB prerequisite storage** — prerequisites are stored as nested arrays representing AND/OR logic, parsed and evaluated entirely client-side.
 - **Prerequisite substitution system** — handles edge cases like ECE 201 being fully replaceable by a combination of three other courses, evaluated transparently in both verification and recommendation modes.
 - **Community review queue** — user submissions are staged separately and require admin approval before going live. Corrections to existing courses are flagged differently from new submissions.
@@ -90,23 +90,28 @@ Create a free project at [supabase.com](https://supabase.com) and run the follow
 ```sql
 -- Main tables
 CREATE TABLE prereqlookup (
-  id SERIAL PRIMARY KEY,
-  COURSE TEXT UNIQUE,
-  PREREQS JSONB
+  "COURSE" VARCHAR PRIMARY KEY,
+  "PREREQS" JSONB NOT NULL DEFAULT '[]'
 );
 
 CREATE TABLE user_submissions (
   id SERIAL PRIMARY KEY,
-  COURSE TEXT,
-  PREREQS JSONB,
-  is_correction BOOLEAN DEFAULT false,
+  "COURSE" TEXT,
+  "PREREQS" JSONB,
   verified BOOLEAN DEFAULT false,
-  created_at TIMESTAMP DEFAULT now()
+  created_at TIMESTAMP DEFAULT now(),
+  is_correction BOOLEAN DEFAULT false
 );
 
 CREATE TABLE substitutions (
-  original TEXT,
+  original TEXT PRIMARY KEY,
   replacements JSONB
+);
+
+CREATE TABLE analytics (
+  id SERIAL PRIMARY KEY,
+  page TEXT,
+  visited_at TIMESTAMP DEFAULT now()
 );
 
 -- Demo tables (same structure, separate data)
@@ -117,25 +122,36 @@ CREATE TABLE demo_user_submissions (LIKE user_submissions INCLUDING ALL);
 Then enable RLS and add policies:
 
 ```sql
--- Main tables — public read, authenticated write
+-- prereqlookup: public read, admin write
 ALTER TABLE prereqlookup ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Public read" ON prereqlookup FOR SELECT USING (true);
-CREATE POLICY "Auth insert" ON prereqlookup FOR INSERT WITH CHECK (auth.role() = 'authenticated');
-CREATE POLICY "Auth update" ON prereqlookup FOR UPDATE USING (auth.role() = 'authenticated');
-CREATE POLICY "Auth delete" ON prereqlookup FOR DELETE USING (auth.role() = 'authenticated');
+CREATE POLICY "Auth insert" ON prereqlookup FOR INSERT TO authenticated WITH CHECK (true);
+CREATE POLICY "Auth update" ON prereqlookup FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
 
+-- substitutions: public read, admin insert
+ALTER TABLE substitutions ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public read" ON substitutions FOR SELECT USING (true);
+CREATE POLICY "Auth insert" ON substitutions FOR INSERT TO authenticated WITH CHECK (true);
+
+-- user_submissions: anyone submits, only the admin reads and deletes
 ALTER TABLE user_submissions ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "Public read" ON user_submissions FOR SELECT USING (true);
 CREATE POLICY "Public insert" ON user_submissions FOR INSERT WITH CHECK (true);
-CREATE POLICY "Auth delete" ON user_submissions FOR DELETE USING (auth.role() = 'authenticated');
+CREATE POLICY "Auth read" ON user_submissions FOR SELECT TO authenticated USING (true);
+CREATE POLICY "Auth delete" ON user_submissions FOR DELETE TO authenticated USING (true);
 
--- Demo tables — fully public
+-- analytics: insert only
+ALTER TABLE analytics ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Public insert" ON analytics FOR INSERT WITH CHECK (true);
+
+-- Demo tables: fully public
 ALTER TABLE demo_prereqlookup ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Anon all" ON demo_prereqlookup FOR ALL USING (true) WITH CHECK (true);
 
 ALTER TABLE demo_user_submissions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Anon all" ON demo_user_submissions FOR ALL USING (true) WITH CHECK (true);
 ```
+
+In Supabase, go to **Authentication → Sign In / Providers** and turn off "Allow new users to sign up" so only your admin account can ever be authenticated.
 
 **Optional — Auto-reset demo data hourly**
 
@@ -149,13 +165,13 @@ SELECT cron.schedule(
   DELETE FROM demo_prereqlookup;
   DELETE FROM demo_user_submissions;
 
-  INSERT INTO demo_prereqlookup (COURSE, PREREQS) VALUES
+  INSERT INTO demo_prereqlookup ("COURSE", "PREREQS") VALUES
     ('DEMO 101', '[]'),
     ('DEMO 202', '[["DEMO 101"]]'),
     ('DEMO 303', '[["DEMO 202"], ["DEMO 101"]]'),
     ('DEMO 404', '[["DEMO 202"], ["DEMO 303"]]');
 
-  INSERT INTO demo_user_submissions (COURSE, PREREQS, verified) VALUES
+  INSERT INTO demo_user_submissions ("COURSE", "PREREQS", verified) VALUES
     ('DEMO 501', '[["DEMO 404"]]', false),
     ('DEMO 502', '[["DEMO 101"]]', false);
   $$
@@ -195,11 +211,7 @@ Search the codebase for course code placeholders and replace them with ones rele
 
 Go to Supabase → **Authentication → Users → Add User** and create your admin account. This is what you'll use to log into the admin panel.
 
-### 5. Open the site
-
-Open `index.html` in a browser or serve with any local server.
-
-### 6. Set demo credentials (optional)
+### 5. Set demo credentials (optional)
 
 The demo site has a simple login popup. Update the credentials in `demo/demo-script.js`:
 
@@ -214,6 +226,11 @@ Change `demo@demo.com` and `demo123` to whatever you want. No Supabase user need
 
 If you don't want a demo at all, remove the `DemoMode` button from `index.html` and delete the `demo/` folder entirely.
 
+### 6. Open the site
+
+Open `index.html` in a browser or serve with any local server.
+
+---
 
 ## Database schema
 
