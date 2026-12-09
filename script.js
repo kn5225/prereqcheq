@@ -7,7 +7,7 @@ const rateLimits = {}
 
 
 function setActiveMode(buttonId) {
-  const buttons = ["VerifMode", "ReccomMode", "ContribMode"]
+  const buttons = ["VerifMode", "RecommMode", "ContribMode"]
 
   buttons.forEach(id => {
     const btn = document.getElementById(id)
@@ -73,7 +73,7 @@ function appendBr(parent) {
 
 function attachListeners() {
   document.getElementById("VerifMode").addEventListener("click", VerMode)
-  document.getElementById("ReccomMode").addEventListener("click", RecMode)
+  document.getElementById("RecommMode").addEventListener("click", RecMode)
   document.getElementById("ContribMode").addEventListener("click", ContribMode)
   document.getElementById("AdminMode").addEventListener("click", () => {
   document.getElementById("adminPopup").classList.add("active")})
@@ -381,7 +381,7 @@ function VerModeMet() {
   })
 }
 function RecMode() {
-  setActiveMode("ReccomMode")
+  setActiveMode("RecommMode")
   const MainArea = getMainArea()
   MainArea.innerHTML = ""
 

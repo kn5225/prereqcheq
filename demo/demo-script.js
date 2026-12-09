@@ -5,7 +5,7 @@ let courseHistory = []
 let substitutions = {}
 
 function setActiveMode(buttonId) {
-  const buttons = ["VerifMode", "ReccomMode", "ContribMode", "HomeMode"]
+  const buttons = ["VerifMode", "RecommMode", "ContribMode", "HomeMode"]
 
   buttons.forEach(id => {
     const btn = document.getElementById(id)
@@ -71,7 +71,7 @@ function appendBr(parent) {
 
 function attachListeners() {
   document.getElementById("VerifMode").addEventListener("click", VerMode)
-  document.getElementById("ReccomMode").addEventListener("click", RecMode)
+  document.getElementById("RecommMode").addEventListener("click", RecMode)
   document.getElementById("ContribMode").addEventListener("click", ContribMode)
   document.getElementById("HomeMode").addEventListener("click", () => {
     window.location.href = "../"})
@@ -365,7 +365,7 @@ function VerModeMet() {
   })
 }
 function RecMode() {
-  setActiveMode("ReccomMode")
+  setActiveMode("RecommMode")
   const MainArea = getMainArea()
   MainArea.innerHTML = ""
 
